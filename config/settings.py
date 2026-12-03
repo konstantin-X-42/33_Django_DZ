@@ -31,6 +31,8 @@ INSTALLED_APPS = [
     'rest_framework_simplejwt',
     # 32.2 подключаем библиотеку drf-yasg для генерации документации Swagger и ReDoc
     'drf_yasg',
+    # 33 подключаем планировщик периодических задач django-celery-beat
+    'django_celery_beat',
 
     # 30.1 регистрируем созданные приложения проекта
     'users',
@@ -162,3 +164,17 @@ SWAGGER_SETTINGS = {
         }
     }
 }
+
+
+# 33 загружаем настройки подключения к брокеру и бэкенду результатов Redis из переменных окружения
+CELERY_BROKER_URL = os.getenv('CELERY_BROKER_URL', 'redis://127.0.0.1:6379/0')
+CELERY_RESULT_BACKEND = os.getenv('CELERY_RESULT_BACKEND', 'redis://127.0.0.1:6379/0')
+
+# 33 синхронизируем часовой пояс Celery с часовым поясом проекта Django
+CELERY_TIMEZONE = TIME_ZONE
+
+# 33 настраиваем хранение расписания периодических задач celery-beat в базе данных Django
+CELERY_BEAT_SCHEDULER = 'django_celery_beat.schedulers:DatabaseScheduler'
+
+# 33 словарь для определения расписания периодических задач (будет дополнен в Задании 3)
+CELERY_BEAT_SCHEDULE = {}

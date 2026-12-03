@@ -262,3 +262,6 @@ poetry add stripe
 
 #### 33 устанавливаем Celery, клиент Redis, планировщик django-celery-beat и eventlet для запуска воркера в Windows
 poetry add celery redis django-celery-beat eventlet
+
+#### 33 запускаем обработчик фоновых задач Celery
+poetry run celery -A config worker -l INFO -P eventlet
