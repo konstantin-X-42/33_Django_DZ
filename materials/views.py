@@ -15,6 +15,8 @@ from materials.paginators import MaterialsPagination
 from materials.serializers import CourseSerializer, LessonSerializer
 # 31 импортируем классы разрешений для модераторов и владельцев объектов
 from users.permissions import IsModer, IsOwner
+# 33 импортируем асинхронную задачу Celery для отправки уведомлений об обновлении курса
+from materials.tasks import send_course_update_email
 
 
 class CourseViewSet(viewsets.ModelViewSet):
@@ -28,6 +30,11 @@ class CourseViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         # 31 автоматически привязываем текущего пользователя в качестве владельца при создании курса
         serializer.save(owner=self.request.user)
+
+    def perform_update(self, serializer):
+        # 33 сохраняем обновленные данные курса и запускаем фоновую задачу рассылки писем подписчикам
+        course = serializer.save()
+        send_course_update_email.delay(course.id)
 
     def get_queryset(self):
         # 31 возвращаем все курсы модераторам и только собственные курсы обычным пользователям
@@ -95,6 +102,12 @@ class LessonUpdateAPIView(generics.UpdateAPIView):
     queryset = Lesson.objects.all()
     # 31 разрешаем редактирование урока модератору или его владельцу
     permission_classes = [IsAuthenticated, IsModer | IsOwner]
+
+    def perform_update(self, serializer):
+        # 33 сохраняем обновленный урок и уведомляем подписчиков курса, если урок привязан к курсу
+        lesson = serializer.save()
+        if lesson.course:
+            send_course_update_email.delay(lesson.course.id)
 
 
 class LessonDestroyAPIView(generics.DestroyAPIView):
