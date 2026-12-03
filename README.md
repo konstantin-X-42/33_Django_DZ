@@ -260,8 +260,17 @@ poetry add drf-yasg
 #### 32.2 устанавливаем библиотеку stripe для интеграции платежной системы
 poetry add stripe
 
+#### 33 устанавливаем Django 5.2 LTS (или снижаемся на версию 5.2, django-celery-beat на django>=6.1 не работает)
+poetry add "django>=5.2,<6.0"
+
+#### 33 проверяем установленную версию Django
+poetry show django
+
 #### 33 устанавливаем Celery, клиент Redis, планировщик django-celery-beat и eventlet для запуска воркера в Windows
 poetry add celery redis django-celery-beat eventlet
 
 #### 33 запускаем обработчик фоновых задач Celery
 poetry run celery -A config worker -l INFO -P eventlet
+
+#### 33 запускаем планировщик периодических задач celery-beat
+poetry run celery -A config beat -l INFO
