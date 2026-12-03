@@ -178,3 +178,19 @@ CELERY_BEAT_SCHEDULER = 'django_celery_beat.schedulers:DatabaseScheduler'
 
 # 33 словарь для определения расписания периодических задач (будет дополнен в Задании 3)
 CELERY_BEAT_SCHEDULE = {}
+
+
+# 33 настраиваем параметры отправки электронной почты (SMTP или вывод в консоль при пустом логине)
+EMAIL_HOST = os.getenv('EMAIL_HOST', 'smtp.yandex.ru')
+EMAIL_PORT = int(os.getenv('EMAIL_PORT', 465))
+EMAIL_USE_SSL = os.getenv('EMAIL_USE_SSL', 'True') == 'True'
+EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER')
+EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD')
+DEFAULT_FROM_EMAIL = EMAIL_HOST_USER or 'noreply@lms-platform.ru'
+
+if EMAIL_HOST_USER and EMAIL_HOST_PASSWORD:
+    # 33 используем реальный SMTP-сервер, если указаны учетные данные в .env
+    EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+else:
+    # 33 выводим отправляемые письма в консоль воркера Celery для удобного локального тестирования
+    EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
