@@ -1,7 +1,9 @@
 import os
 from pathlib import Path
 from dotenv import load_dotenv
+# 33 импортируем timedelta для настройки периодичности запуска задач celery-beat
 from datetime import timedelta
+
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / '.env')
@@ -176,8 +178,13 @@ CELERY_TIMEZONE = TIME_ZONE
 # 33 настраиваем хранение расписания периодических задач celery-beat в базе данных Django
 CELERY_BEAT_SCHEDULER = 'django_celery_beat.schedulers:DatabaseScheduler'
 
-# 33 словарь для определения расписания периодических задач (будет дополнен в Задании 3)
-CELERY_BEAT_SCHEDULE = {}
+# 33 расписание периодических задач для планировщика celery-beat (ежедневная проверка неактивных пользователей) Задание 3
+CELERY_BEAT_SCHEDULE = {
+    'deactivate-inactive-users-daily': {
+        'task': 'users.tasks.deactivate_inactive_users',
+        'schedule': timedelta(days=1),
+    },
+}
 
 
 # 33 настраиваем параметры отправки электронной почты (SMTP или вывод в консоль при пустом логине)

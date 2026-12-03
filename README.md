@@ -140,41 +140,45 @@ REST API для платформы онлайн-обучения на базе *
 ## Структура проекта
 
 ```text
-32.2_Django_DZ/                     # 32.2 Корневая директория проекта (платформа онлайн-обучения на DRF с документацией Swagger/ReDoc и оплатой через Stripe)
+33_Django_DZ/                       # 33 Корневая директория проекта (платформа онлайн-обучения на DRF с Celery, Redis, celery-beat, Swagger/ReDoc и Stripe)
 │
 ├── config/                         # 30.1 Главная конфигурационная папка проекта Django
-│   ├── __init__.py                 # 30.1 Инициализация пакета конфигурации проекта
+│   ├── __init__.py                 # 33 Инициализация пакета конфигурации проекта и подключение экземпляра celery_app
 │   ├── asgi.py                     # 30.1 Асинхронный интерфейс веб-сервера
-│   ├── settings.py                 # 32.2 Настройки проекта: подключен drf_yasg, настроены SWAGGER_SETTINGS (Bearer Auth) и загрузка STRIPE_API_KEY
+│   ├── celery.py                   # 33 Конфигурация приложения Celery и автоматический поиск задач (autodiscover_tasks)
+│   ├── settings.py                 # 33 Настройки проекта: подключен django_celery_beat, Redis-брокер, SMTP/консольный email-бэкенд и расписание CELERY_BEAT_SCHEDULE
 │   ├── urls.py                     # 32.2 Главный файл маршрутизации (добавлены пути документации /swagger/, /redoc/ и выгрузки схемы /swagger<format>/)
 │   └── wsgi.py                     # 30.1 Синхронный интерфейс веб-сервера
 │
 ├── materials/                      # 30.1 Приложение «Учебные материалы» (Курсы, уроки и подписки)
-│   ├── migrations/                 # 32.1 Папка миграций приложения в базе данных
+│   ├── migrations/                 # 33 Папка миграций приложения в базе данных
 │   │   ├── 0001_initial.py                      # 30.1 Начальная миграция создания моделей Course и Lesson
 │   │   ├── 0002_course_owner_lesson_owner.py    # 31 Миграция добавления поля owner в модели Course и Lesson
-│   │   ├── 0003_subscription.py                 # 32.1 Миграция создания модели подписки Subscription с уникальным ограничением
-│   │   └── __init__.py             # 30.1 Инициализация пакета миграций приложения materials
+│   │   ├── 0003_subscription.py                                                 # 32.1 Миграция создания модели подписки Subscription с уникальным ограничением
+│   │   ├── 0004_course_updated_at_alter_course_id_alter_lesson_id_and_more.py   # 33 Миграция добавления поля updated_at в модель Course для контроля 4-часового интервала рассылки
+│   │   └── __init__.py                                                          # 30.1 Инициализация пакета миграций приложения materials
 │   ├── __init__.py                 # 30.1 Инициализация пакета приложения materials
 │   ├── admin.py                    # 32.1 Регистрация Course, Lesson и Subscription в админке с фильтрацией
 │   ├── apps.py                     # 30.1 Конфигурация приложения materials
-│   ├── models.py                   # 32.1 Модели БД: Course, Lesson (с owner) и модель подписки Subscription (уникальность пары user и course)
+│   ├── models.py                   # 33 Модели БД: Course (с полем updated_at), Lesson и модель подписки Subscription
 │   ├── paginators.py               # 32.1 Класс постраничной пагинации MaterialsPagination (page_size, page_size_query_param, max_page_size)
 │   ├── serializers.py              # 32.1 Сериализаторы DRF: LessonSerializer (с YoutubeValidator) и CourseSerializer (с полем is_subscribed)
+│   ├── tasks.py                    # 33 Асинхронная Celery-задача send_course_update_email для email-рассылки подписчикам об обновлении курса
 │   ├── tests.py                    # 32.1 Автотесты APITestCase (LessonTestCase и SubscriptionTestCase) для проверки CRUD уроков, прав и подписок
 │   ├── urls.py                     # 32.1 Маршруты API (DefaultRouter для курсов, Generic-уроки и эндпоинт подписки courses/subscribe/)
 │   ├── validators.py               # 32.1 Кастомный валидатор YoutubeValidator для проверки ссылок на ресурс youtube.com
-│   └── views.py                    # 32.2 Контроллеры курсов, уроков и подписки SubscriptionAPIView (с ручным описанием параметров/ответов через @swagger_auto_schema)
+│   └── views.py                    # 33 Контроллеры курсов, уроков (с вызовом send_course_update_email.delay при обновлении реже раза в 4 часа) и подписки SubscriptionAPIView
 │
 ├── users/                          # 30.1 Приложение «Пользователи» (Кастомная модель, профиль, авторизация и платежи)
 │   ├── fixtures/                   # 31 Директория для хранения фикстур приложения users
 │   │   └── groups.json             # 31 Выгруженная фикстура группы модераторов (moders)
 │   ├── management/                 # 30.2 Пакет для пользовательских management-команд Django
-│   ├── migrations/                 # 32.2 Папка миграций пользователей в базе данных
+│   ├── migrations/                 # 33 Папка миграций пользователей в базе данных
 │   │   ├── 0001_initial.py                                                      # 30.1 Начальная миграция создания модели пользователя
 │   │   ├── 0002_alter_user_options_remove_user_username_user_avatar_and_more.py # 30.1 Миграция настройки авторизации по email и доп. полей профиля
 │   │   ├── 0003_payment.py                                                      # 30.2 Миграция создания модели платежей Payment
 │   │   ├── 0004_payment_payment_link_payment_session_id_and_more.py             # 32.2 Миграция добавления полей session_id и payment_link в модель Payment
+│   │   ├── 0005_alter_payment_id_alter_user_id.py                               # 33 Миграция синхронизации первичных ключей моделей Payment и User
 │   │   └── __init__.py                                                          # 30.1 Инициализация пакета миграций приложения users
 │   ├── __init__.py                 # 30.1 Инициализация пакета приложения users
 │   ├── admin.py                    # 30.2 Регистрация моделей User и Payment в административной панели Django
@@ -183,6 +187,7 @@ REST API для платформы онлайн-обучения на базе *
 │   ├── permissions.py              # 32.1 Кастомные классы прав доступа: IsModer (с has_object_permission), IsOwner и IsCurrentUser
 │   ├── serializers.py              # 31 Сериализаторы UserRegisterSerializer, UserSerializer, UserPublicSerializer и PaymentSerializer
 │   ├── services.py                 # 32.2 Сервисные функции интеграции со Stripe (create_stripe_product, create_stripe_price, create_stripe_session)
+│   ├── tasks.py                    # 33 Периодическая Celery-задача deactivate_inactive_users для блокировки пользователей (is_active=False), не заходивших более 30 дней
 │   ├── tests.py                    # 32.1 Автотесты APITestCase (AuthTestCase, UserProfileTestCase, PaymentTestCase) для всех эндпоинтов users
 │   ├── urls.py                     # 32.2 Маршруты JWT-токенов, CRUD пользователей, списка платежей и создания оплаты payments/create/
 │   └── views.py                    # 32.2 Контроллеры CRUD пользователей, списка платежей и создания платежа через Stripe (PaymentCreateAPIView)
@@ -190,13 +195,13 @@ REST API для платформы онлайн-обучения на базе *
 ├── htmlcov/                        # 32.1 Сохраненный HTML-отчет о проверке покрытия кода тестами (coverage html)
 ├── media/                          # 30.1 Динамическая папка проекта (Загружаемые медиафайлы)
 ├── .coverage                       # 32.1 Служебный файл с результатами замера покрытия тестами
-├── .env.sample                     # 32.2 Шаблон файла с переменными окружения (добавлена переменная STRIPE_API_KEY)
+├── .env.sample                     # 33 Шаблон файла с переменными окружения (добавлены CELERY_BROKER_URL, CELERY_RESULT_BACKEND и настройки EMAIL_*)
 ├── .gitignore                      # 30.1 Список файлов и папок, игнорируемых системой Git
 ├── manage.py                       # 30.1 Главный управляющий скрипт Django-проекта
 ├── payments_fixture.json           # 30.2 Фикстура с выгруженными тестовыми данными модели Payment
-├── pyproject.toml                  # 32.2 Конфигурационный файл Poetry со списком зависимостей (добавлены drf-yasg и stripe)
-├── poetry.lock                     # 32.2 Зафиксированные версии установленных библиотек Poetry
-└── README.md                       # 32.2 Документация проекта с описанием интерактивной документации API (Swagger/ReDoc) и оплаты через Stripe
+├── pyproject.toml                  # 33 Конфигурационный файл Poetry со списком зависимостей (добавлены celery, redis, django-celery-beat и eventlet)
+├── poetry.lock                     # 33 Зафиксированные версии установленных библиотек Poetry
+└── README.md                       # 33 Документация проекта с описанием настройки и запуска Redis, Celery Worker и Celery Beat
 
 ```
 ### Основные команды
@@ -269,6 +274,7 @@ poetry show django
 #### 33 устанавливаем Celery, клиент Redis, планировщик django-celery-beat и eventlet для запуска воркера в Windows
 poetry add celery redis django-celery-beat eventlet
 
+
 #### 33 запускаем обработчик фоновых задач Celery
 poetry run celery -A config worker -l INFO -P eventlet
 
@@ -278,3 +284,5 @@ poetry run celery -A config beat -l INFO
 #### 33 запускаем локальный сервер Redis через ярлык в Windows (в новой вкладке терминала)
 Start-Process "C:\Users\User\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\redis-server.lnk"
 
+#### 33 остановка обработчика Celery планировщика celery-beat и сервера Redis
+Ctrl + C
