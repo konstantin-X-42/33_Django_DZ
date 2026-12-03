@@ -305,5 +305,5 @@ poetry run celery -A config beat -l INFO
 #### 33 запускаем локальный сервер Redis через ярлык в Windows (в новой вкладке терминала)
 Start-Process "C:\Users\User\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\redis-server.lnk"
 
-#### 33 остановка обработчика Celery планировщика celery-beat и сервера Redis
+#### 33 остановка обработчика Celery планировщика celery-beat
 Ctrl + C
