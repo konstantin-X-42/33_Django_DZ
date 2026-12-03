@@ -272,5 +272,5 @@ poetry add celery redis django-celery-beat eventlet
 #### 33 запускаем обработчик фоновых задач Celery
 poetry run celery -A config worker -l INFO -P eventlet
 
-#### 33 запускаем планировщик периодических задач celery-beat
+#### 33 запускаем планировщик периодических задач celery-beat (в новой вкладке)
 poetry run celery -A config beat -l INFO
