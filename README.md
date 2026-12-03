@@ -259,3 +259,6 @@ poetry add drf-yasg
 
 #### 32.2 устанавливаем библиотеку stripe для интеграции платежной системы
 poetry add stripe
+
+#### 33 устанавливаем Celery, клиент Redis, планировщик django-celery-beat и eventlet для запуска воркера в Windows
+poetry add celery redis django-celery-beat eventlet
