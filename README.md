@@ -274,3 +274,7 @@ poetry run celery -A config worker -l INFO -P eventlet
 
 #### 33 запускаем планировщик периодических задач celery-beat (в новой вкладке)
 poetry run celery -A config beat -l INFO
+
+#### 33 запускаем локальный сервер Redis через ярлык в Windows (в новой вкладке терминала)
+Start-Process "C:\Users\User\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\redis-server.lnk"
+
