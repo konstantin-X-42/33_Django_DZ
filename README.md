@@ -1,6 +1,6 @@
 # Платформа онлайн-обучения (DRF API) <img width="137" height="41" alt="Skypro" src="https://github.com/user-attachments/assets/ac708293-d4d3-4222-980d-a89643052ae0" />
 
-REST API для платформы онлайн-обучения на базе **Django** и **Django REST Framework**. Реализованы кастомная модель пользователя с авторизацией по `email`, CRUD для курсов, уроков и пользователей, валидация ссылок на внешние видеоресурсы, подписка на обновления курсов, пагинация, история платежей с фильтрацией, интеграция с платёжной системой **Stripe** (создание сессии оплаты и проверка её статуса), интерактивная документация API (**Swagger / ReDoc**), аутентификация по **JWT-токенам**, разграничение прав доступа и полное тестовое покрытие всех эндпоинтов с проверкой через `coverage`.
+REST API для платформы онлайн-обучения на базе **Django** и **Django REST Framework**. Реализованы кастомная модель пользователя с авторизацией по `email`, CRUD для курсов, уроков и пользователей, валидация ссылок на внешние видеоресурсы, подписка на обновления курсов, пагинация, история платежей с фильтрацией, интеграция с платёжной системой **Stripe** (создание сессии оплаты и проверка её статуса), интерактивная документация API (**Swagger / ReDoc**), аутентификация по **JWT-токенам**, разграничение прав доступа, асинхронные и периодические фоновые задачи на базе **Celery**, **Redis** и **django-celery-beat**, а также полное тестовое покрытие всех эндпоинтов с проверкой через `coverage`.
 
 ---
 
@@ -10,6 +10,10 @@ REST API для платформы онлайн-обучения на базе *
   * Регистрация новых пользователей (`POST /register/`) с проверкой уникальности `email` и безопасным хешированием пароля (`set_password`).
   * Получение пары токенов `access` и `refresh` (`POST /login/`) и обновление токена (`POST /token/refresh/`) на базе `djangorestframework-simplejwt`.
   * Все эндпоинты API закрыты для неавторизованных пользователей по умолчанию (`IsAuthenticated`), кроме `/register/`, `/login/`, `/token/refresh/`, `/swagger/` и `/redoc/`.
+* **Асинхронные и периодические фоновые задачи (Celery + Redis + Celery Beat):**
+  * **Асинхронная рассылка уведомлений (`materials/tasks.py`):** при обновлении курса или входящих в него уроков фоновая задача `send_course_update_email` отправляет email-уведомления всем пользователям, подписанным на данный курс (`Subscription`).
+  * **Защита от спама (интервал 4 часа):** в модели `Course` отслеживается дата и время последнего обновления (`updated_at`), и рассылка запускается только в том случае, если с момента предыдущего обновления курса прошло более 4 часов.
+  * **Периодическая блокировка неактивных пользователей (`users/tasks.py` + `celery-beat`):** настроена ежедневная периодическая задача `deactivate_inactive_users` в `CELERY_BEAT_SCHEDULE`, которая проверяет поле `last_login` активных пользователей и блокирует (`is_active=False`) тех, кто не заходил на платформу более 30 дней.
 * **Интерактивная документация API (Swagger / ReDoc):**
   * Подключена библиотека `drf-yasg` для автоматической генерации спецификации OpenAPI и интерактивной документации по адресам `/swagger/`, `/redoc/` и `/swagger.json`.
   * Настроена схема авторизации `Bearer Token` (`SWAGGER_SETTINGS`) для тестирования защищённых эндпоинтов прямо из интерфейса Swagger UI.
@@ -35,7 +39,8 @@ REST API для платформы онлайн-обучения на базе *
 ## Технологический стек
 
 * Python 3.12+
-* Django / Django REST Framework
+* Django 5.2 / Django REST Framework
+* Celery / Redis / django-celery-beat / eventlet
 * djangorestframework-simplejwt
 * drf-yasg (Swagger / ReDoc)
 * stripe (интеграция платёжной системы)
@@ -52,7 +57,7 @@ REST API для платформы онлайн-обучения на базе *
 1. **Клонируйте репозиторий и перейдите в директорию проекта:**
    ```bash
    git clone <URL_вашего_репозитория>
-   cd 32.2_Django_DZ
+   cd 33_Django_DZ
    ```
 
 2. **Установите зависимости через Poetry:**
@@ -61,9 +66,14 @@ REST API для платформы онлайн-обучения на базе *
    ```
 
 3. **Настройте переменные окружения:**
-   Создайте файл `.env` в корне проекта на основе `.env.sample` и заполните `SECRET_KEY`, `DEBUG`, параметры подключения к БД и секретный тестовый ключ Stripe (`STRIPE_API_KEY=sk_test_...`).
+   Создайте файл `.env` в корне проекта на основе `.env.sample` и заполните:
+   * общие настройки Django (`SECRET_KEY`, `DEBUG`);
+   * параметры подключения к БД;
+   * секретный тестовый ключ Stripe (`STRIPE_API_KEY=sk_test_...`);
+   * параметры подключения к Redis (`CELERY_BROKER_URL`, `CELERY_RESULT_BACKEND`);
+   * настройки почтового SMTP-сервера (`EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_SSL`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` — если логин и пароль не заданы, письма автоматически выводятся в консоль воркера Celery).
 
-4. **Примените миграции базы данных:**
+4. **Примените миграции базы данных (включая таблицы `django_celery_beat`):**
    ```bash
    poetry run python manage.py migrate
    ```
@@ -74,7 +84,30 @@ REST API для платформы онлайн-обучения на базе *
    poetry run python manage.py loaddata payments_fixture.json
    ```
 
-6. **Создайте суперпользователя (при необходимости) и запустите сервер:**
+6. **Запустите сервер Redis (в отдельном терминале или через Docker):**
+   ```bash
+   # В Windows (через установленный redis-server):
+   Start-Process "C:\Users\User\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\redis-server.lnk"
+
+   # Или через Docker:
+   docker run -d -p 6379:6379 redis
+   ```
+
+7. **Запустите обработчик фоновых задач Celery Worker (в новой вкладке терминала):**
+   ```bash
+   # Для Windows (с пулом eventlet):
+   poetry run celery -A config worker -l INFO -P eventlet
+
+   # Для Linux / macOS:
+   poetry run celery -A config worker -l INFO
+   ```
+
+8. **Запустите планировщик периодических задач Celery Beat (в новой вкладке терминала):**
+   ```bash
+   poetry run celery -A config beat -l INFO
+   ```
+
+9. **Создайте суперпользователя (при необходимости) и запустите веб-сервер Django:**
    ```bash
    poetry run python manage.py createsuperuser
    poetry run python manage.py runserver
@@ -123,58 +156,50 @@ REST API для платформы онлайн-обучения на базе *
 * `DELETE /users/delete/<id>/` — удаление профиля (только владелец профиля)
 
 ### Курсы, уроки, подписки и платежи
-* `GET / POST /courses/` — список курсов с пагинацией (своих или всех для модератора) и создание курса (запрещено модераторам)
-* `GET / PUT / PATCH / DELETE /courses/<id>/` — просмотр (с полем `is_subscribed`), редактирование и удаление курса (удаление запрещено модераторам)
-* `POST /courses/subscribe/` — добавление или удаление подписки текущего пользователя на обновления курса (в теле запроса передается `{"course_id": <id>}`)
-* `GET /lessons/` — список уроков с пагинацией (поддерживает `?page=` и `?page_size=`)
-* `POST /lessons/create/` — создание урока с валидацией ссылки на `youtube.com` (запрещено модераторам)
-* `GET /lessons/<id>/` — просмотр урока
-* `PUT / PATCH /lessons/update/<id>/` — редактирование урока
-* `DELETE /lessons/delete/<id>/` — удаление урока (только владелец)
-* `GET /payments/` — список платежей (поддерживает `?paid_course=`, `?paid_lesson=`, `?payment_method=`, `?ordering=-payment_date`)
-* `POST /payments/create/` — создание нового платежа и генерация ссылки на оплату через Stripe (`session_id`, `payment_link`)
-* `GET /payments/status/<session_id>/` — проверка статуса платёжной сессии Stripe по её идентификатору
-
 ---
 
 ## Структура проекта
 
 ```text
-32.2_Django_DZ/                     # 32.2 Корневая директория проекта (платформа онлайн-обучения на DRF с документацией Swagger/ReDoc и оплатой через Stripe)
+33_Django_DZ/                       # 33 Корневая директория проекта (платформа онлайн-обучения на DRF с Celery, Redis, celery-beat, Swagger/ReDoc и Stripe)
 │
 ├── config/                         # 30.1 Главная конфигурационная папка проекта Django
-│   ├── __init__.py                 # 30.1 Инициализация пакета конфигурации проекта
+│   ├── __init__.py                 # 33 Инициализация пакета конфигурации проекта и подключение экземпляра celery_app
 │   ├── asgi.py                     # 30.1 Асинхронный интерфейс веб-сервера
-│   ├── settings.py                 # 32.2 Настройки проекта: подключен drf_yasg, настроены SWAGGER_SETTINGS (Bearer Auth) и загрузка STRIPE_API_KEY
+│   ├── celery.py                   # 33 Конфигурация приложения Celery и автоматический поиск задач (autodiscover_tasks)
+│   ├── settings.py                 # 33 Настройки проекта: подключен django_celery_beat, Redis-брокер, SMTP/консольный email-бэкенд и расписание CELERY_BEAT_SCHEDULE
 │   ├── urls.py                     # 32.2 Главный файл маршрутизации (добавлены пути документации /swagger/, /redoc/ и выгрузки схемы /swagger<format>/)
 │   └── wsgi.py                     # 30.1 Синхронный интерфейс веб-сервера
 │
 ├── materials/                      # 30.1 Приложение «Учебные материалы» (Курсы, уроки и подписки)
-│   ├── migrations/                 # 32.1 Папка миграций приложения в базе данных
+│   ├── migrations/                 # 33 Папка миграций приложения в базе данных
 │   │   ├── 0001_initial.py                      # 30.1 Начальная миграция создания моделей Course и Lesson
 │   │   ├── 0002_course_owner_lesson_owner.py    # 31 Миграция добавления поля owner в модели Course и Lesson
-│   │   ├── 0003_subscription.py                 # 32.1 Миграция создания модели подписки Subscription с уникальным ограничением
-│   │   └── __init__.py             # 30.1 Инициализация пакета миграций приложения materials
+│   │   ├── 0003_subscription.py                                                 # 32.1 Миграция создания модели подписки Subscription с уникальным ограничением
+│   │   ├── 0004_course_updated_at_alter_course_id_alter_lesson_id_and_more.py   # 33 Миграция добавления поля updated_at в модель Course для контроля 4-часового интервала рассылки
+│   │   └── __init__.py                                                          # 30.1 Инициализация пакета миграций приложения materials
 │   ├── __init__.py                 # 30.1 Инициализация пакета приложения materials
 │   ├── admin.py                    # 32.1 Регистрация Course, Lesson и Subscription в админке с фильтрацией
 │   ├── apps.py                     # 30.1 Конфигурация приложения materials
-│   ├── models.py                   # 32.1 Модели БД: Course, Lesson (с owner) и модель подписки Subscription (уникальность пары user и course)
+│   ├── models.py                   # 33 Модели БД: Course (с полем updated_at), Lesson и модель подписки Subscription
 │   ├── paginators.py               # 32.1 Класс постраничной пагинации MaterialsPagination (page_size, page_size_query_param, max_page_size)
 │   ├── serializers.py              # 32.1 Сериализаторы DRF: LessonSerializer (с YoutubeValidator) и CourseSerializer (с полем is_subscribed)
+│   ├── tasks.py                    # 33 Асинхронная Celery-задача send_course_update_email для email-рассылки подписчикам об обновлении курса
 │   ├── tests.py                    # 32.1 Автотесты APITestCase (LessonTestCase и SubscriptionTestCase) для проверки CRUD уроков, прав и подписок
 │   ├── urls.py                     # 32.1 Маршруты API (DefaultRouter для курсов, Generic-уроки и эндпоинт подписки courses/subscribe/)
 │   ├── validators.py               # 32.1 Кастомный валидатор YoutubeValidator для проверки ссылок на ресурс youtube.com
-│   └── views.py                    # 32.2 Контроллеры курсов, уроков и подписки SubscriptionAPIView (с ручным описанием параметров/ответов через @swagger_auto_schema)
+│   └── views.py                    # 33 Контроллеры курсов, уроков (с вызовом send_course_update_email.delay при обновлении реже раза в 4 часа) и подписки SubscriptionAPIView
 │
 ├── users/                          # 30.1 Приложение «Пользователи» (Кастомная модель, профиль, авторизация и платежи)
 │   ├── fixtures/                   # 31 Директория для хранения фикстур приложения users
 │   │   └── groups.json             # 31 Выгруженная фикстура группы модераторов (moders)
 │   ├── management/                 # 30.2 Пакет для пользовательских management-команд Django
-│   ├── migrations/                 # 32.2 Папка миграций пользователей в базе данных
+│   ├── migrations/                 # 33 Папка миграций пользователей в базе данных
 │   │   ├── 0001_initial.py                                                      # 30.1 Начальная миграция создания модели пользователя
 │   │   ├── 0002_alter_user_options_remove_user_username_user_avatar_and_more.py # 30.1 Миграция настройки авторизации по email и доп. полей профиля
 │   │   ├── 0003_payment.py                                                      # 30.2 Миграция создания модели платежей Payment
 │   │   ├── 0004_payment_payment_link_payment_session_id_and_more.py             # 32.2 Миграция добавления полей session_id и payment_link в модель Payment
+│   │   ├── 0005_alter_payment_id_alter_user_id.py                               # 33 Миграция синхронизации первичных ключей моделей Payment и User
 │   │   └── __init__.py                                                          # 30.1 Инициализация пакета миграций приложения users
 │   ├── __init__.py                 # 30.1 Инициализация пакета приложения users
 │   ├── admin.py                    # 30.2 Регистрация моделей User и Payment в административной панели Django
@@ -183,6 +208,7 @@ REST API для платформы онлайн-обучения на базе *
 │   ├── permissions.py              # 32.1 Кастомные классы прав доступа: IsModer (с has_object_permission), IsOwner и IsCurrentUser
 │   ├── serializers.py              # 31 Сериализаторы UserRegisterSerializer, UserSerializer, UserPublicSerializer и PaymentSerializer
 │   ├── services.py                 # 32.2 Сервисные функции интеграции со Stripe (create_stripe_product, create_stripe_price, create_stripe_session)
+│   ├── tasks.py                    # 33 Периодическая Celery-задача deactivate_inactive_users для блокировки пользователей (is_active=False), не заходивших более 30 дней
 │   ├── tests.py                    # 32.1 Автотесты APITestCase (AuthTestCase, UserProfileTestCase, PaymentTestCase) для всех эндпоинтов users
 │   ├── urls.py                     # 32.2 Маршруты JWT-токенов, CRUD пользователей, списка платежей и создания оплаты payments/create/
 │   └── views.py                    # 32.2 Контроллеры CRUD пользователей, списка платежей и создания платежа через Stripe (PaymentCreateAPIView)
@@ -190,13 +216,13 @@ REST API для платформы онлайн-обучения на базе *
 ├── htmlcov/                        # 32.1 Сохраненный HTML-отчет о проверке покрытия кода тестами (coverage html)
 ├── media/                          # 30.1 Динамическая папка проекта (Загружаемые медиафайлы)
 ├── .coverage                       # 32.1 Служебный файл с результатами замера покрытия тестами
-├── .env.sample                     # 32.2 Шаблон файла с переменными окружения (добавлена переменная STRIPE_API_KEY)
+├── .env.sample                     # 33 Шаблон файла с переменными окружения (добавлены CELERY_BROKER_URL, CELERY_RESULT_BACKEND и настройки EMAIL_*)
 ├── .gitignore                      # 30.1 Список файлов и папок, игнорируемых системой Git
 ├── manage.py                       # 30.1 Главный управляющий скрипт Django-проекта
 ├── payments_fixture.json           # 30.2 Фикстура с выгруженными тестовыми данными модели Payment
-├── pyproject.toml                  # 32.2 Конфигурационный файл Poetry со списком зависимостей (добавлены drf-yasg и stripe)
-├── poetry.lock                     # 32.2 Зафиксированные версии установленных библиотек Poetry
-└── README.md                       # 32.2 Документация проекта с описанием интерактивной документации API (Swagger/ReDoc) и оплаты через Stripe
+├── pyproject.toml                  # 33 Конфигурационный файл Poetry со списком зависимостей (добавлены celery, redis, django-celery-beat и eventlet)
+├── poetry.lock                     # 33 Зафиксированные версии установленных библиотек Poetry
+└── README.md                       # 33 Документация проекта с описанием настройки и запуска Redis, Celery Worker и Celery Beat
 
 ```
 ### Основные команды
@@ -259,3 +285,25 @@ poetry add drf-yasg
 
 #### 32.2 устанавливаем библиотеку stripe для интеграции платежной системы
 poetry add stripe
+
+#### 33 устанавливаем Django 5.2 LTS (или снижаемся на версию 5.2, django-celery-beat на django>=6.1 не работает)
+poetry add "django>=5.2,<6.0"
+
+#### 33 проверяем установленную версию Django
+poetry show django
+
+#### 33 устанавливаем Celery, клиент Redis, планировщик django-celery-beat и eventlet для запуска воркера в Windows
+poetry add celery redis django-celery-beat eventlet
+
+
+#### 33 запускаем обработчик фоновых задач Celery
+poetry run celery -A config worker -l INFO -P eventlet
+
+#### 33 запускаем планировщик периодических задач celery-beat (в новой вкладке)
+poetry run celery -A config beat -l INFO
+
+#### 33 запускаем локальный сервер Redis через ярлык в Windows (в новой вкладке терминала)
+Start-Process "C:\Users\User\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\redis-server.lnk"
+
+#### 33 остановка обработчика Celery планировщика celery-beat
+Ctrl + C

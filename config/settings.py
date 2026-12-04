@@ -1,7 +1,9 @@
 import os
 from pathlib import Path
 from dotenv import load_dotenv
+# 33 импортируем timedelta для настройки периодичности запуска задач celery-beat
 from datetime import timedelta
+
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / '.env')
@@ -31,6 +33,8 @@ INSTALLED_APPS = [
     'rest_framework_simplejwt',
     # 32.2 подключаем библиотеку drf-yasg для генерации документации Swagger и ReDoc
     'drf_yasg',
+    # 33 подключаем планировщик периодических задач django-celery-beat
+    'django_celery_beat',
 
     # 30.1 регистрируем созданные приложения проекта
     'users',
@@ -162,3 +166,38 @@ SWAGGER_SETTINGS = {
         }
     }
 }
+
+
+# 33 загружаем настройки подключения к брокеру и бэкенду результатов Redis из переменных окружения
+CELERY_BROKER_URL = os.getenv('CELERY_BROKER_URL', 'redis://127.0.0.1:6379/0')
+CELERY_RESULT_BACKEND = os.getenv('CELERY_RESULT_BACKEND', 'redis://127.0.0.1:6379/0')
+
+# 33 синхронизируем часовой пояс Celery с часовым поясом проекта Django
+CELERY_TIMEZONE = TIME_ZONE
+
+# 33 настраиваем хранение расписания периодических задач celery-beat в базе данных Django
+CELERY_BEAT_SCHEDULER = 'django_celery_beat.schedulers:DatabaseScheduler'
+
+# 33 расписание периодических задач для планировщика celery-beat (ежедневная проверка неактивных пользователей) Задание 3
+CELERY_BEAT_SCHEDULE = {
+    'deactivate-inactive-users-daily': {
+        'task': 'users.tasks.deactivate_inactive_users',
+        'schedule': timedelta(days=1),
+    },
+}
+
+
+# 33 настраиваем параметры отправки электронной почты (SMTP или вывод в консоль при пустом логине)
+EMAIL_HOST = os.getenv('EMAIL_HOST', 'smtp.yandex.ru')
+EMAIL_PORT = int(os.getenv('EMAIL_PORT', 465))
+EMAIL_USE_SSL = os.getenv('EMAIL_USE_SSL', 'True') == 'True'
+EMAIL_HOST_USER = os.getenv('EMAIL_HOST_USER')
+EMAIL_HOST_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD')
+DEFAULT_FROM_EMAIL = EMAIL_HOST_USER or 'noreply@lms-platform.ru'
+
+if EMAIL_HOST_USER and EMAIL_HOST_PASSWORD:
+    # 33 используем реальный SMTP-сервер, если указаны учетные данные в .env
+    EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+else:
+    # 33 выводим отправляемые письма в консоль воркера Celery для удобного локального тестирования
+    EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'

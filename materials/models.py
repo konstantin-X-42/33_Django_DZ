@@ -11,6 +11,14 @@ class Course(models.Model):
         help_text='Укажите название курса'
     )
 
+    # 33 дата и время последнего обновления курса (для ограничения рассылки уведомлений чаще раза в 4 часа)
+    updated_at = models.DateTimeField(
+        auto_now=True,
+        verbose_name='дата и время обновления',
+        null=True,
+        blank=True,
+    )
+
     # 30.1 создаем необязательное поле для загрузки превью-изображения курса
     preview = models.ImageField(
         upload_to='materials/courses/previews/',

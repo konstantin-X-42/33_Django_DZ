@@ -1,5 +1,8 @@
 # 32.1 импортируем get_object_or_404, APIView и Response для реализации управления подпиской
 from django.shortcuts import get_object_or_404
+# 33 импортируем timedelta и timezone для проверки интервала в 4 часа при обновлении курса или урока
+from datetime import timedelta
+from django.utils import timezone
 # 32.2 импортируем декоратор swagger_auto_schema и типы openapi для ручного описания параметров и ответов API
 from drf_yasg import openapi
 from drf_yasg.utils import swagger_auto_schema
@@ -15,6 +18,8 @@ from materials.paginators import MaterialsPagination
 from materials.serializers import CourseSerializer, LessonSerializer
 # 31 импортируем классы разрешений для модераторов и владельцев объектов
 from users.permissions import IsModer, IsOwner
+# 33 импортируем асинхронную задачу Celery для отправки уведомлений об обновлении курса
+from materials.tasks import send_course_update_email
 
 
 class CourseViewSet(viewsets.ModelViewSet):
@@ -28,6 +33,16 @@ class CourseViewSet(viewsets.ModelViewSet):
     def perform_create(self, serializer):
         # 31 автоматически привязываем текущего пользователя в качестве владельца при создании курса
         serializer.save(owner=self.request.user)
+
+    def perform_update(self, serializer):
+        # 33 запоминаем время предыдущего обновления курса до сохранения новых данных
+        previous_updated_at = serializer.instance.updated_at
+        # 33 сохраняем обновленные данные курса
+        course = serializer.save()
+
+        # 33 запускаем фоновую задачу рассылки писем подписчикам, только если курс не обновлялся более 4 часов
+        if not previous_updated_at or (timezone.now() - previous_updated_at > timedelta(hours=4)):
+            send_course_update_email.delay(course.id)
 
     def get_queryset(self):
         # 31 возвращаем все курсы модераторам и только собственные курсы обычным пользователям
@@ -95,6 +110,18 @@ class LessonUpdateAPIView(generics.UpdateAPIView):
     queryset = Lesson.objects.all()
     # 31 разрешаем редактирование урока модератору или его владельцу
     permission_classes = [IsAuthenticated, IsModer | IsOwner]
+
+    def perform_update(self, serializer):
+        # 33 сохраняем обновленный урок
+        lesson = serializer.save()
+        if lesson.course:
+            # 33 запоминаем время предыдущего обновления связанного курса и обновляем его отметку времени
+            previous_updated_at = lesson.course.updated_at
+            lesson.course.save()
+
+            # 33 уведомляем подписчиков курса, только если курс не обновлялся более 4 часов
+            if not previous_updated_at or (timezone.now() - previous_updated_at > timedelta(hours=4)):
+                send_course_update_email.delay(lesson.course.id)
 
 
 class LessonDestroyAPIView(generics.DestroyAPIView):
